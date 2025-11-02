@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mountain Miner</title>
+<style>
+html, body { margin:0; padding:0; overflow:hidden; font-family: monospace; background:#87CEEB; }
+#topbar {
+  position:absolute; top:0; left:0; width:100%; height:50px;
+  background: rgba(255,255,255,0.95);
+  display:flex; justify-content:space-between; align-items:center;
+  padding:0 15px; font-size:16px;
+  box-shadow: 0 4px 8px rgba(0,0,0,0.2); z-index:10;
+}
+#ui {
+  position:absolute; top:60px; left:10px; display:flex; flex-direction:column; gap:10px; z-index:10;
+}
+button {
+  padding:8px 14px; font-size:16px; border-radius:6px; border:none;
+  cursor:pointer; background:white; transition:0.2s; box-shadow:0 2px 4px rgba(0,0,0,0.2);
+}
+button:hover { background:#f0f0f0; }
+canvas { display:block; background:#87CEEB; }
+</style>
+</head>
+<body>
+<div id="topbar">
+  <div>
+    <span id="stone">🪨 Stone: 0</span> | 
+    <span id="pickaxe">⛏ Pickaxe Lv: 1</span> | 
+    <span id="miner">⛏ Miner/s: 0</span> | 
+    <span id="builder">🧱 Builder/s: 0</span>
+  </div>
+  <button id="settingsButton">⚙ Settings</button>
+</div>
+
+<div id="ui">
+  <button id="mineBtn">⛏ Mine Stone</button>
+  <button id="buildBtn">🏔 Build Mountain (Cost: 10)</button>
+  <button id="upgradePickaxe">⬆ Upgrade Pickaxe (Cost: 10)</button>
+  <button id="hireMiner">⛏ Hire Miner (Cost: 50)</button>
+  <button id="hireBuilder">🧱 Hire Builder (Cost: 100)</button>
+  <button id="prestigeBtn">✨ Prestige (x2)</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let state = {
+  stone:0,
+  stonePerClick:1,
+  pickaxeLevel:1,
+  pickaxeCost:10,
+  miners:0,
+  minerCost:50,
+  builders:0,
+  builderCost:100,
+  mountainHeight:0,
+  buildCost:10,
+  level:1,
+  maxLevels:5,
+  prestigeCount:0,
+  prestigeMultiplier:1,
+  targetHeight:200
+};
+
+let clouds = [];
+let particles = [];
+
+// --- Resize ---
+function resizeCanvas(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  drawMountain();
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// --- Draw Mountain ---
+function drawMountain(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // clouds
+  clouds.forEach(c=>{
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, c.w, c.h, 0, 0, Math.PI*2);
+    ctx.fill();
+  });
+
+  // mountain layers
+  const baseX = canvas.width/2;
+  const baseY = canvas.height-50;
+  const total = state.mountainHeight;
+  const layerH = 12;
+
+  for(let y=0;y<total;y+=layerH){
+    const progress=(y+layerH)/Math.max(1,total);
+    const minWidth=120;
+    const maxIncrease=420;
+    const bottomWidth=minWidth + maxIncrease*progress;
+    const topWidth=bottomWidth*0.92;
+    const jitter = (Math.sin(y*12.9898+total)*43758.5453%8)-4;
+    const c = interpolateColor([110,62,26],[200,160,110],progress);
+    ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+
+    // Left triangle
+    ctx.beginPath();
+    ctx.moveTo(baseX-bottomWidth/2+jitter, baseY-y);
+    ctx.lineTo(baseX+bottomWidth/2+jitter, baseY-y);
+    ctx.lineTo(baseX-topWidth/2+jitter, baseY-y-layerH);
+    ctx.closePath(); ctx.fill();
+
+    // Right triangle
+    ctx.beginPath();
+    ctx.moveTo(baseX+bottomWidth/2+jitter, baseY-y);
+    ctx.lineTo(baseX-topWidth/2+jitter, baseY-y-layerH);
+    ctx.lineTo(baseX+topWidth/2+jitter, baseY-y-layerH);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // snow cap
+  if(total>=200){
+    ctx.fillStyle = "#FFF";
+    ctx.beginPath();
+    ctx.moveTo(baseX-90, baseY-total-40);
+    ctx.lineTo(baseX+90, baseY-total-40);
+    ctx.lineTo(baseX, baseY-total-80);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // particles
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    ctx.fillStyle=`rgba(${p.color[0]},${p.color[1]},${p.color[2]},${p.alpha})`;
+    ctx.fillRect(p.x,p.y,4,4);
+    p.y -= p.speed;
+    p.alpha -=0.02;
+    if(p.alpha<=0) particles.splice(i,1);
+  }
+}
+
+// --- Color interpolation ---
+function interpolateColor(c1,c2,t){
+  return [
+    Math.round(c1[0]+(c2[0]-c1[0])*t),
+    Math.round(c1[1]+(c2[1]-c1[1])*t),
+    Math.round(c1[2]+(c2[2]-c1[2])*t)
+  ];
+}
+
+// --- Clouds init ---
+for(let i=0;i<5;i++){
+  clouds.push({x:Math.random()*window.innerWidth, y:50+Math.random()*100, w:180+Math.random()*60, h:60+Math.random()*20});
+}
+
+// --- UI ---
+function updateUI(){
+  document.getElementById('stone').textContent = `🪨 Stone: ${Math.floor(state.stone)}`;
+  document.getElementById('pickaxe').textContent = `⛏ Pickaxe Lv:${state.pickaxeLevel} (per click:${state.stonePerClick.toFixed(1)})`;
+  document.getElementById('miner').textContent = `⛏ Miner/s: ${state.miners}`;
+  document.getElementById('builder').textContent = `🧱 Builder/s: ${state.builders.toFixed(1)}`;
+  document.getElementById('buildBtn').textContent = `🏔 Build Mountain (Cost: ${state.buildCost})`;
+  document.getElementById('upgradePickaxe').textContent = `⬆ Upgrade Pickaxe (Cost: ${state.pickaxeCost})`;
+  document.getElementById('hireMiner').textContent = `⛏ Hire Miner (Cost: ${state.minerCost})`;
+  document.getElementById('hireBuilder').textContent = `🧱 Hire Builder (Cost: ${state.builderCost})`;
+}
+
+// --- Particles spawn ---
+function spawnParticles(x,y,color,count){
+  for(let i=0;i<count;i++){
+    particles.push({x:x+Math.random()*20-10, y:y+Math.random()*20-10, color:color, alpha:1, speed:1+Math.random()*1.5});
+  }
+}
+
+// --- Buttons ---
+document.getElementById('mineBtn').addEventListener('click',()=>{
+  state.stone += state.stonePerClick*state.prestigeMultiplier;
+  spawnParticles(100,canvas.height-80,[200,200,200],8);
+  updateUI();
+});
+
+document.getElementById('buildBtn').addEventListener('click',()=>{
+  if(state.stone>=state.buildCost){
+    state.stone-=state.buildCost;
+    state.mountainHeight+=12;
+    spawnParticles(canvas.width/2,canvas.height-50,[176,160,144],10);
+    state.buildCost=Math.floor(state.buildCost*1.25);
+    drawMountain();
+    updateUI();
+    checkLevelUp();
+  }
+});
+
+document.getElementById('upgradePickaxe').addEventListener('click',()=>{
+  if(state.stone >= state.pickaxeCost){
+    state.stone -= state.pickaxeCost;
+    state.pickaxeLevel++;
+    state.stonePerClick *= 1.25;
+    state.pickaxeCost = Math.floor(state.pickaxeCost*1.25);
+    updateUI();
+  }
+});
+
+document.getElementById('hireMiner').addEventListener('click',()=>{
+  if(state.stone >= state.minerCost){
+    state.stone -= state.minerCost;
+    state.miners++;
+    state.minerCost = Math.floor(state.minerCost*1.25);
+    updateUI();
+  }
+});
+
+document.getElementById('hireBuilder').addEventListener('click',()=>{
+  if(state.stone >= state.builderCost){
+    state.stone -= state.builderCost;
+    state.builders+=0.2;
+    state.builderCost = Math.floor(state.builderCost*1.25);
+    updateUI();
+  }
+});
+
+document.getElementById('prestigeBtn').addEventListener('click',()=>{
+  if(state.level>=state.maxLevels){
+    state.prestigeCount++;
+    state.prestigeMultiplier*=2;
+    resetGame();
+    alert(`Prestiged! x${state.prestigeMultiplier} multiplier`);
+  } else {
+    alert(`Reach level ${state.maxLevels} to prestige!`);
+  }
+});
+
+// --- Reset ---
+function resetGame(){
+  state.stone=0;
+  state.stonePerClick=1;
+  state.pickaxeLevel=1;
+  state.pickaxeCost=10;
+  state.miners=0;
+  state.minerCost=50;
+  state.builders=0;
+  state.builderCost=100;
+  state.mountainHeight=0;
+  state.buildCost=10;
+  state.level=1;
+  state.targetHeight=200;
+  updateUI();
+  drawMountain();
+}
+
+// --- Level up ---
+function checkLevelUp(){
+  if(state.mountainHeight>=state.targetHeight){
+    state.level++;
+    if(state.level>state.maxLevels) state.level=state.maxLevels;
+    state.mountainHeight=0;
+    state.buildCost = Math.floor(state.buildCost*1.25);
+    state.targetHeight = Math.floor(state.targetHeight*1.35);
+    spawnParticles(canvas.width/2,canvas.height-50,[255,215,0],15);
+    updateUI();
+    drawMountain();
+    if(state.level>=state.maxLevels){
+      alert("Max level reached! You can prestige.");
+    } else {
+      alert(`Level Up! Now level ${state.level}`);
+    }
+  }
+}
+
+// --- Auto Miner/Builder ---
+setInterval(()=>{
+  state.stone += state.miners*state.prestigeMultiplier;
+  const fullBuilds = Math.floor(state.builders);
+  for(let i=0;i<fullBuilds;i++){
+    if(state.stone>=state.buildCost){
+      state.stone-=state.buildCost;
+      state.mountainHeight+=12;
+      state.buildCost = Math.floor(state.buildCost*1.25);
+    }
+  }
+  const remainder = state.builders-fullBuilds;
+  if(Math.random()<remainder && state.stone>=state.buildCost){
+    state.stone-=state.buildCost;
+    state.mountainHeight+=12;
+    state.buildCost = Math.floor(state.buildCost*1.25);
+  }
+  clouds.forEach(c=>{ c.x+=0.3; if(c.x>canvas.width+100)c.x=-100; });
+  drawMountain();
+  updateUI();
+  checkLevelUp();
+},1000);
+
+updateUI();
+drawMountain();
+</script>
+</body>
+</html>
